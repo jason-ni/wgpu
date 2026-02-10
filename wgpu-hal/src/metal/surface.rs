@@ -23,9 +23,10 @@ use crate::metal::layer_observer::new_observer_layer;
 extern "C" {}
 
 impl super::Surface {
-    fn new(layer: metal::MetalLayer) -> Self {
+    fn new(layer: metal::MetalLayer, pre_exist: bool) -> Self {
         Self {
             render_layer: Mutex::new(layer),
+            pre_exist,
             swapchain_format: RwLock::new(None),
             extent: RwLock::new(wgt::Extent3d::default()),
         }
@@ -34,19 +35,20 @@ impl super::Surface {
     /// If not called on the main thread, this will panic.
     #[allow(clippy::transmute_ptr_to_ref)]
     pub unsafe fn from_view(view: NonNull<Object>) -> Self {
-        let layer = unsafe { Self::get_metal_layer(view) };
+        println!("=== creating surface from view ===");
+        let (layer , pre_exist) = unsafe { Self::get_metal_layer(view) };
         let layer = ManuallyDrop::new(layer);
         // SAFETY: The layer is an initialized instance of `CAMetalLayer`, and
         // we transfer the retain count to `MetalLayer` using `ManuallyDrop`.
         let layer = unsafe { metal::MetalLayer::from_ptr(layer.cast()) };
-        Self::new(layer)
+        Self::new(layer, pre_exist)
     }
 
     pub unsafe fn from_layer(layer: &metal::MetalLayerRef) -> Self {
         let class = class!(CAMetalLayer);
         let proper_kind: BOOL = msg_send![layer, isKindOfClass: class];
         assert_eq!(proper_kind, YES);
-        Self::new(layer.to_owned())
+        Self::new(layer.to_owned(), true)
     }
 
     pub fn render_layer(&self) -> &Mutex<metal::MetalLayer> {
@@ -63,7 +65,7 @@ impl super::Surface {
     /// # Safety
     ///
     /// The `view` must be a valid instance of `NSView` or `UIView`.
-    pub(crate) unsafe fn get_metal_layer(view: NonNull<Object>) -> StrongPtr {
+    pub(crate) unsafe fn get_metal_layer(view: NonNull<Object>) -> (StrongPtr, bool) {
         let is_main_thread: BOOL = msg_send![class!(NSThread), isMainThread];
         if is_main_thread == NO {
             panic!("get_metal_layer cannot be called in non-ui thread.");
@@ -89,6 +91,7 @@ impl super::Surface {
 
         let is_metal_layer: BOOL = msg_send![root_layer, isKindOfClass: class!(CAMetalLayer)];
         if is_metal_layer == YES {
+            println!("=== using existing layer ===");
             // The view has a `CAMetalLayer` as the root layer, which can
             // happen for example if user overwrote `-[NSView layerClass]` or
             // the view is `MTKView`.
@@ -97,8 +100,9 @@ impl super::Surface {
             // render directly into that; after all, the user passed a view
             // with an explicit Metal layer to us, so this is very likely what
             // they expect us to do.
-            unsafe { StrongPtr::retain(root_layer) }
+            (unsafe { StrongPtr::retain(root_layer) }, true)
         } else {
+            println!("=== creating new observer layer ===");
             // The view does not have a `CAMetalLayer` as the root layer (this
             // is the default for most views).
             //
@@ -106,7 +110,7 @@ impl super::Surface {
             // Metal, so we must do something else. There are a few options,
             // we do the same as outlined in:
             // https://docs.rs/raw-window-metal/1.1.0/raw_window_metal/#reasoning-behind-creating-a-sublayer
-            unsafe { new_observer_layer(root_layer) }
+            (unsafe { new_observer_layer(root_layer) }, false)
         }
     }
 

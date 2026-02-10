@@ -404,12 +404,23 @@ pub struct Device {
 
 pub struct Surface {
     render_layer: Mutex<metal::MetalLayer>,
+    pre_exist: bool,
     swapchain_format: RwLock<Option<wgt::TextureFormat>>,
     extent: RwLock<wgt::Extent3d>,
 }
 
 unsafe impl Send for Surface {}
 unsafe impl Sync for Surface {}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        if !self.pre_exist {
+            let layer = self.render_layer.lock();
+            layer.remove_from_superlayer();
+            println!("Surface dropped");
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct SurfaceTexture {

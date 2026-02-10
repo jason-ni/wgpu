@@ -261,6 +261,7 @@ ndk-sys = "0.6"
 # These overrides allow our examples to explicitly depend on release crates
 [patch.crates-io]
 wgpu = { path = "./wgpu" }
+metal = { path = "../wgpu_hotfix/metal-rs"}
 
 # https://github.com/Xudong-Huang/generator-rs/pull/75
 generator = { git = "https://github.com/Xudong-Huang/generator-rs", rev = "70b89fdabcc0e82fe84ca17f65cc52ff25e8e6de" }
